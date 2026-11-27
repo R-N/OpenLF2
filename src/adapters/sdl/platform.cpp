@@ -960,15 +960,23 @@ private:
                 region.width = texture->w;
                 region.height = texture->h;
             }
-            if (region.x < 0 || region.y < 0 || region.width <= 0 || region.height <= 0 ||
-                region.x + region.width > texture->w || region.y + region.height > texture->h) {
-                return fail(ErrorCode::format, "sprite rectangle outside texture: " + sprite.resource);
+            if (region.width <= 0 || region.height <= 0) {
+                return fail(ErrorCode::format, "empty sprite rectangle: " + sprite.resource);
             }
-            const SDL_FRect source{static_cast<float>(region.x), static_cast<float>(region.y),
-                                   static_cast<float>(region.width), static_cast<float>(region.height)};
-            const SDL_FRect destination{static_cast<float>(sprite.x) * sprite.scale_x
+            // Like the original's blit, draw only the part of the cell inside the bitmap: some mods
+            // declare grids a few pixels larger than their sheet (Combined Effort's rock_effect.bmp).
+            const int left = std::max(region.x, 0), top = std::max(region.y, 0);
+            const int right = std::min(region.x + region.width, texture->w);
+            const int bottom = std::min(region.y + region.height, texture->h);
+            if (right <= left || bottom <= top) continue;
+            // Offsets of the visible part within the cell as drawn (mirroring swaps the sides).
+            const int shift_x = sprite.mirrored ? region.x + region.width - right : left - region.x;
+            const int shift_y = sprite.flipped ? region.y + region.height - bottom : top - region.y;
+            const SDL_FRect source{static_cast<float>(left), static_cast<float>(top),
+                                   static_cast<float>(right - left), static_cast<float>(bottom - top)};
+            const SDL_FRect destination{(static_cast<float>(sprite.x) + static_cast<float>(shift_x)) * sprite.scale_x
                                             + static_cast<float>(sprite.translate_x) + offset_x,
-                                        static_cast<float>(sprite.y) + offset_y,
+                                        static_cast<float>(sprite.y + shift_y) + offset_y,
                                         source.w * sprite.scale_x, source.h};
             // The tint multiplies the texture's colors (SDL keeps it on the texture, so set it every draw).
             if (!SDL_SetTextureColorMod(texture.get(), static_cast<Uint8>((sprite.tint >> 16) & 0xff),

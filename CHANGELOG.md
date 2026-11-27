@@ -12,6 +12,7 @@ All notable changes to this project are documented in this file.
 - Bitmaps with OS/2 headers or 16-bit pixels, as some mods ship
 
 ### Fixed
+- Sprite cells that reach past their bitmap are drawn clipped, as in the original, instead of ending the game (Combined Effort's `rock_effect.bmp` closed the game mid-fight)
 - A background layer path longer than 29 characters runs on into the next layer's slot as in the original, instead of failing to load
 - A frame name of 20-26 characters overflows into the frame's sound fields as in the original, instead of failing to load
 

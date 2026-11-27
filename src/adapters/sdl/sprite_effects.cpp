@@ -153,16 +153,16 @@ struct SpriteEffects::Impl {
         if (!image) return std::unexpected(image.error());
         const auto& region = sprite.source;
         const int w = region.width, h = region.height;
-        if (region.x < 0 || region.y < 0 || w <= 0 || h <= 0 || w > (*image)->w || h > (*image)->h
-            || region.x > (*image)->w - w || region.y > (*image)->h - h)
-            return fail(ErrorCode::format, "lit sprite rectangle outside texture: " + sprite.resource);
+        if (w <= 0 || h <= 0) return fail(ErrorCode::format, "empty lit sprite rectangle: " + sprite.resource);
         const auto pixels = static_cast<std::size_t>(w) * static_cast<std::size_t>(h);
         if (pixels > max_pixels) return fail(ErrorCode::limit, "lit sprite exceeds memory budget");
-        std::vector<std::uint8_t> rgba(pixels * 4);
+        std::vector<std::uint8_t> rgba(pixels * 4); // zero = transparent
         const auto* source = static_cast<const std::uint8_t*>((*image)->pixels);
         for (int y = 0; y < h; ++y) for (int x = 0; x < w; ++x) {
             const int sx = region.x + (sprite.mirrored ? w - 1 - x : x);
             const int sy = region.y + (sprite.flipped ? h - 1 - y : y);
+            // Cells reaching past the bitmap (a mod's oversized grid) stay transparent there, as in the original.
+            if (sx < 0 || sy < 0 || sx >= (*image)->w || sy >= (*image)->h) continue;
             auto* pixel = rgba.data() + buffer_index(x, y, w) * 4;
             std::memcpy(pixel, source + buffer_index(sx * 4, sy, (*image)->pitch), 4);
             if (sprite.color_key && pixel[0] == 0 && pixel[1] == 0 && pixel[2] == 0) pixel[3] = 0;
