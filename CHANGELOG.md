@@ -2,6 +2,16 @@
 
 All notable changes to this project are documented in this file.
 
+## [Unreleased]
+
+### Added
+- `--game DIR` runs an extracted original-format mod folder, such as Combined Effort (v1.9c based), over the v2.0a installer: case-insensitive file overrides, Combined Effort's data-file key, and its `lf2.exe` menu art where it fits
+- Bitmaps with OS/2 headers or 16-bit pixels, as some mods ship
+
+### Fixed
+- A background layer path longer than 29 characters runs on into the next layer's slot as in the original, instead of failing to load
+- A frame name of 20-26 characters overflows into the frame's sound fields as in the original, instead of failing to load
+
 ## [1.2.0] - 2026-10-28
 
 ### Added

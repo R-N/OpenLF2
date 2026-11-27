@@ -7,7 +7,7 @@
 
 namespace openlf2 {
 Result<Bytes> decode_data_file(std::span<const char> encoded) {
-    constexpr std::string_view key = "SiuHungIsAGoodBearBecauseHeIsVeryGood";
+    constexpr auto key = data_file_key;
     constexpr std::size_t prefix = 123;
     if (encoded.size() < prefix) return fail(ErrorCode::format, "data file shorter than prefix");
     Bytes result;
@@ -16,6 +16,15 @@ Result<Bytes> decode_data_file(std::span<const char> encoded) {
         const auto byte = static_cast<unsigned char>(encoded[index]);
         const auto mask = static_cast<unsigned char>(key[index % key.size()]);
         result.push_back(static_cast<char>((static_cast<unsigned int>(byte) + 256 - mask) & 255));
+    }
+    return result;
+}
+Bytes recode_data_file(std::span<const char> encoded, std::string_view key) {
+    Bytes result(encoded.begin(), encoded.end());
+    for (std::size_t index = 123; index < result.size(); ++index) {
+        const auto from = static_cast<unsigned char>(key[index % key.size()]);
+        const auto to = static_cast<unsigned char>(data_file_key[index % data_file_key.size()]);
+        result[index] = static_cast<char>((static_cast<unsigned char>(result[index]) + 256 - from + to) & 255);
     }
     return result;
 }

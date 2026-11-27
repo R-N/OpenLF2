@@ -8,7 +8,8 @@
 // Original bitmaps are BI_RLE8.
 namespace openlf2::bitmap {
 // A BITMAPINFOHEADER DIB whose pixels follow its palette (PE resource layout) to a BMP file
-// with uncompressed pixels. Accepts uncompressed 1/4/8/24/32-bit and 8-bit RLE8 input.
+// with uncompressed pixels. Accepts uncompressed 1/4/8/24/32-bit and 8-bit RLE8 input, and as
+// LoadImage does, OS/2 BITMAPCOREHEADER DIBs and 16-bit X1R5G5B5 pixels (made 24-bit).
 Result<Bytes> from_dib(std::span<const char> dib);
 // A BMP file with the same support to a BMP file with uncompressed pixels.
 Result<Bytes> from_file(std::span<const char> file);

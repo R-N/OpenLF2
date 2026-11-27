@@ -19,6 +19,7 @@
 #include "openlf2/resources/background_data.hpp"
 #include "openlf2/resources/stage_data.hpp"
 #include "openlf2/resources/bitmap.hpp"
+#include "openlf2/resources/game_folder.hpp"
 #include "openlf2/resources/installer.hpp"
 #include "openlf2/resources/object_data.hpp"
 #include <algorithm>
@@ -120,6 +121,7 @@ private:
 
 struct Configuration {
     std::filesystem::path installer;
+    std::filesystem::path game; // --game: an extracted game folder (e.g. a mod) read over the installer
     std::filesystem::path scripts;
     std::vector<std::filesystem::path> mods;
     std::optional<std::filesystem::path> config_directory; // --config-dir
@@ -469,11 +471,12 @@ Result<Configuration> configuration(std::span<const std::string> arguments,
             if (++index == arguments.size()) return fail(ErrorCode::format, "--renderer needs a renderer name");
             config.renderer = arguments[index];
         }
-        else if (argument == "--installer" || argument == "--scripts" || argument == "--mod"
+        else if (argument == "--installer" || argument == "--game" || argument == "--scripts" || argument == "--mod"
                  || argument == "--config-dir" || argument == "--replay") {
             if (++index == arguments.size()) return fail(ErrorCode::format, argument + " needs a path");
             const auto& value = arguments[index];
             if (argument == "--installer") config.installer = value;
+            else if (argument == "--game") config.game = value;
             else if (argument == "--scripts") config.scripts = value;
             else if (argument == "--config-dir") config.config_directory = std::filesystem::path(value);
             else if (argument == "--replay") {
@@ -489,10 +492,12 @@ Result<Configuration> configuration(std::span<const std::string> arguments,
     }
     return config;
 }
+// The installer's files, with an optional game folder's files in front of them.
 class GameResources final : public ResourceSource {
 public:
-    GameResources(const InstallerArchive& archive, Bytes executable, std::span<const PackageAsset> assets)
-        : archive_(archive), executable_(std::move(executable)) {
+    GameResources(const InstallerArchive& archive, const GameFolder* folder, Bytes executable,
+                  std::span<const PackageAsset> assets)
+        : archive_(archive), folder_(folder), executable_(std::move(executable)) {
         for (const auto& asset : assets) assets_.emplace(asset.resource, asset);
     }
     Result<Bytes> read(std::string_view path) const override {
@@ -508,9 +513,9 @@ public:
             for (auto& character : name) {
                 if (character >= 'a' && character <= 'z') character = static_cast<char>(character - ('a' - 'A'));
             }
-            return bitmap_resource(executable_, name);
+            return executable_bitmap(name);
         }
-        auto bytes = archive_.read(*normalized);
+        auto bytes = folder_ && folder_->contains(*normalized) ? folder_->read(*normalized) : archive_.read(*normalized);
         // Original bitmaps are RLE8; consumers receive uncompressed BMP data.
         if (!bytes || !normalized->ends_with(".bmp")) return bytes;
         auto converted = bitmap::from_file(*bytes);
@@ -518,7 +523,21 @@ public:
         return converted;
     }
 private:
+    // The game folder's lf2.exe bitmaps replace the installer's where the screens still fit them: same
+    // size, and not one of the sheets v2.0a extended in place (Playback Recording and Survival Stage
+    // entries, the special-moves links), which v1.9c-based folders lack.
+    Result<Bytes> executable_bitmap(std::string_view name) const {
+        auto base = bitmap_resource(executable_, name);
+        if (!folder_ || folder_->executable().empty() || name == "MENU_CLIP3" || name == "MENU_CLIP4") return base;
+        auto own = bitmap_resource(folder_->executable(), name);
+        if (!own) return base;
+        if (!base) return own;
+        // Width and height of the converted BMP files' info headers.
+        const auto size = [](const Bytes& bitmap) { return std::string_view(bitmap.data() + 18, 8); };
+        return size(*own) == size(*base) ? own : base;
+    }
     const InstallerArchive& archive_;
+    const GameFolder* folder_;
     Bytes executable_;
     std::map<std::string, PackageAsset, std::less<>> assets_;
 };
@@ -863,6 +882,7 @@ Result<void> run(const Configuration& config) {
     // uses the decompressor.
     auto decompressor = make_decompressor();
     std::unique_ptr<InstallerArchive> archive;
+    std::unique_ptr<GameFolder> game_folder;
     LoadedResources game_data;
     // The user configuration: --config-dir, otherwise SDL's per-user directory; headless runs
     // without --config-dir keep it in memory so traces never touch the user's file. On the web,
@@ -914,7 +934,13 @@ Result<void> run(const Configuration& config) {
     if (!executable) return std::unexpected(executable.error());
     auto constants = recording_constants(*executable);
     if (!constants) return std::unexpected(constants.error());
-    const auto& resources = game_data.attach(std::make_unique<GameResources>(*archive, std::move(*executable), scripts->assets));
+    if (!config.game.empty()) {
+        log(LogLevel::info) << "opening the game folder " << config.game.string();
+        auto opened_folder = GameFolder::open(config.game);
+        if (!opened_folder) return std::unexpected(opened_folder.error());
+        game_folder = std::move(*opened_folder);
+    }
+    const auto& resources = game_data.attach(std::make_unique<GameResources>(*archive, game_folder.get(), std::move(*executable), scripts->assets));
     auto bootstrap = read_file(config.scripts / "runtime/bootstrap.lua", 1024 * 1024);
     if (!bootstrap) return std::unexpected(bootstrap.error());
     const auto menu_seed = config.seed.value_or(static_cast<std::uint32_t>(
@@ -943,8 +969,9 @@ Result<void> run(const Configuration& config) {
     if (!runtime) return std::unexpected(runtime.error());
     // Settings are host-generated literals; screens decide what an entry point means.
     const auto sources = bundle_source(scripts->modules) + std::string(bootstrap->begin(), bootstrap->end());
-    // Content identity excludes local paths/settings and seeds, includes the resolved mod sources.
-    const auto identity = sources + (config.jit ? "\nJIT=1" : "\nJIT=0");
+    // Content identity excludes local paths/settings and seeds, includes the resolved mod sources and the
+    // game folder's descriptions.
+    const auto identity = sources + (config.jit ? "\nJIT=1" : "\nJIT=0") + (game_folder ? "\nGAME=" + game_folder->data_digest() : "");
     auto profile = sha256(std::span<const char>(identity.data(), identity.size()));
     if (!profile) return std::unexpected(profile.error());
     const auto network_options = std::string(config.headless ? ", network_trace=true" : "") + ", network_port=" + std::to_string(config.network_port) +
@@ -1031,7 +1058,8 @@ Result<void> run(const Configuration& config) {
             if (!description) return std::unexpected(description.error());
             std::cout << *description << '\n';
         }
-        std::cout << "Indexed " << archive->file_count() << " files; " << frames.size()
+        std::cout << "Indexed " << archive->file_count() << " files"
+                  << (game_folder ? " and " + std::to_string(game_folder->file_count()) + " game folder files" : "") << "; " << frames.size()
                   << " Lua frame(s), " << loaded_resources.size() << " distinct bitmap resources loaded, "
                   << sound_count << " sound(s) requested from " << played_sounds.size() << " file(s); "
                   << (music_available ? std::to_string(decoded_music.size()) + " music track(s) decoded"
@@ -1377,7 +1405,7 @@ int run_application(std::span<const std::string> arguments, const std::filesyste
             return 1;
         }
         if (config->help) {
-            std::cout << "openlf2 [--installer PATH] [--scripts DIR] [--mod DIR] [--headless] [--jit|--no-jit]\n"
+            std::cout << "openlf2 [--installer PATH] [--game DIR] [--scripts DIR] [--mod DIR] [--headless] [--jit|--no-jit]\n"
                          "        [--preview-backgrounds] [--preview-ending] [--input-trace FRAMES] [--seed MS]\n"
                          "        [--config-dir DIR] [--replay FILE] [--renderer NAME] [--mouse-touch] [--default-controller] [FILE.lfr]\n"
                          "--mouse-touch (off by default): a held mouse button stands in for one finger on the\n"
@@ -1397,6 +1425,8 @@ int run_application(std::span<const std::string> arguments, const std::filesyste
                          "        (u d l r a b x y s k), ^x types the character x).\n"
                          "Without --installer, LF2_v2.0a.exe or lf2_v20a_Setup.exe is looked up in the configuration directory; when it is\n"
                          "        missing, a window offers to download it there (headless runs need --installer or --config-dir).\n"
+                         "--game DIR reads an extracted LF2 game folder, such as a mod like Combined Effort, over the installer: its\n"
+                         "        files replace the installer's, the rest (music, newer menu art) still comes from v2.0a.\n"
                          "Only explicitly selected, trusted local mod packages are supported.\n";
             return 0;
         }

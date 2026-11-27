@@ -8,6 +8,7 @@
 namespace openlf2::bitmap {
 namespace {
 constexpr std::size_t header_size = 40;
+constexpr std::size_t core_header_size = 12;
 constexpr std::uint32_t uncompressed = 0;
 constexpr std::uint32_t run_length_8 = 1;
 
@@ -18,6 +19,69 @@ void store_u32(Bytes& output, std::size_t offset, std::uint32_t value) {
     for (std::size_t byte = 0; byte < 4; ++byte) {
         output[offset + byte] = static_cast<char>((value >> (byte * 8)) & 255);
     }
+}
+void append_u16(Bytes& output, std::uint16_t value) {
+    output.push_back(static_cast<char>(value & 255));
+    output.push_back(static_cast<char>(value >> 8));
+}
+// A BITMAPINFOHEADER with the given fields; the rest zero.
+Bytes info_header(std::uint32_t width, std::uint32_t height, std::uint16_t bits, std::uint32_t colors) {
+    Bytes header;
+    append_u32(header, header_size);
+    append_u32(header, width);
+    append_u32(header, height);
+    append_u16(header, 1);
+    append_u16(header, bits);
+    for (int field = 0; field < 3; ++field) append_u32(header, 0);
+    append_u32(header, 0);
+    append_u32(header, colors);
+    append_u32(header, 0);
+    return header;
+}
+// Mod tools also saved what LoadImage takes besides: OS/2 BITMAPCOREHEADER DIBs (16-bit sizes, RGB
+// triple palette) and 16-bit X1R5G5B5 pixels. Both become BITMAPINFOHEADER DIBs, the 16-bit ones
+// 24-bit, with their pixels right after the palette.
+Bytes from_core(const BinaryView& dib, std::size_t size, std::optional<std::size_t> pixel_offset) {
+    if (dib.u16(8) != 1) throw FormatError("only one-plane bitmaps are supported");
+    const auto bits = dib.u16(10);
+    const std::size_t colors = bits <= 8 ? std::size_t{1} << bits : 0;
+    const auto palette_end = core_header_size + colors * 3;
+    const auto start = pixel_offset.value_or(palette_end);
+    if (start < palette_end || start > size) throw FormatError("bitmap pixels overlap header");
+    auto result = info_header(dib.u16(4), dib.u16(6), bits, static_cast<std::uint32_t>(colors));
+    for (std::size_t color = 0; color < colors; ++color) {
+        const auto entry = dib.slice(core_header_size + color * 3, 3);
+        result.insert(result.end(), entry.begin(), entry.end());
+        result.push_back('\0');
+    }
+    const auto pixels = dib.slice(start, size - start);
+    result.insert(result.end(), pixels.begin(), pixels.end());
+    return result;
+}
+Bytes from_x1r5g5b5(const BinaryView& dib, std::size_t size, std::optional<std::size_t> pixel_offset) {
+    const auto width = std::size_t{dib.u32(4)};
+    const auto height_bits = dib.u32(8);
+    const auto height = std::size_t{height_bits >= 0x80000000U ? 0U - height_bits : height_bits};
+    if (width == 0 || width > 8192 || height == 0 || height > 8192) throw FormatError("bitmap dimensions exceed limits");
+    const auto palette_end = header_size + std::size_t{dib.u32(32)} * 4;
+    const auto start = pixel_offset.value_or(palette_end);
+    if (start < palette_end || start > size) throw FormatError("bitmap pixels overlap header");
+    const auto stride = (width * 2 + 3) / 4 * 4;
+    const auto wide_stride = (width * 3 + 3) / 4 * 4;
+    auto result = info_header(static_cast<std::uint32_t>(width), height_bits, 24, 0);
+    result.resize(header_size + wide_stride * height, '\0');
+    const auto pixels = BinaryView(dib.slice(start, stride * height));
+    for (std::size_t y = 0; y < height; ++y) {
+        for (std::size_t x = 0; x < width; ++x) {
+            const auto color = pixels.u16(y * stride + x * 2);
+            auto* out = result.data() + header_size + y * wide_stride + x * 3;
+            for (int channel = 0; channel < 3; ++channel) {
+                const auto value = (color >> (channel * 5)) & 31;
+                out[channel] = static_cast<char>((value << 3) | (value >> 2));
+            }
+        }
+    }
+    return result;
 }
 
 // Expands bottom-up RLE8. Pixels skipped by delta or line escapes stay index 0.
@@ -66,6 +130,10 @@ Bytes expand_rle8(const BinaryView& stream, std::size_t stream_size, std::size_t
 
 Bytes convert(std::span<const char> dib, std::optional<std::size_t> pixel_offset) {
     const BinaryView header(dib);
+    if (header.u32(0) == core_header_size) return convert(from_core(header, dib.size(), pixel_offset), std::nullopt);
+    if (header.u32(0) == header_size && header.u16(14) == 16 && header.u32(16) == uncompressed) {
+        return convert(from_x1r5g5b5(header, dib.size(), pixel_offset), std::nullopt);
+    }
     if (header.u32(0) != header_size || header.u16(12) != 1) {
         throw FormatError("only BITMAPINFOHEADER bitmaps with one plane are supported");
     }

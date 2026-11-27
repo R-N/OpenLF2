@@ -12,6 +12,7 @@ build/debug/openlf2 --installer path/to/LF2_v2.0a.exe
 ```
 
 Useful flags: `--config-dir DIR` (settings/data location), `--mod PATH` (load a mod),
+`--game DIR` (an extracted original-format mod such as Combined Effort, read over the installer),
 `--headless` (no window), `--scripts DIR` (run from source scripts instead of the copy
 beside the executable).
 

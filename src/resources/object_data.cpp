@@ -335,7 +335,12 @@ private:
         }
         auto& frame = data_.frames[static_cast<std::size_t>(index)];
         if (frame.defined) note("frame " + std::to_string(index) + " redefined; earlier fields kept");
-        frame.name = read_word(section, 20);
+        // The 20-byte name is followed by the sound path pointer, unused after loading, and the sound number
+        // (-1 for none). A name of 24-26 characters overwrites that number with a negative one that plays
+        // nothing until a later `sound:` sets it (Combined Effort has such names); longer ones are not
+        // reconstructed: they reach a positive number and then the next frame.
+        frame.name = read_word(section, 27);
+        if (frame.name.size() >= 24) frame.sound.reset();
         frame.defined = true;
         frame.interactions.clear();
         frame.bodies.clear();

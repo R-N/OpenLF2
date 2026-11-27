@@ -85,6 +85,21 @@ replace it outright, or mount extra asset files. See
 [`mods/example-character`](mods/example-character/README.md) for a working example, and
 the [contribution guide](CONTRIBUTING.md) for how to propose engine changes.
 
+### Original-format mods
+
+Mods made for the original game, distributed as an extracted game folder (such as
+Combined Effort, which is based on v1.9c), run with `--game DIR`, next to the v2.0a installer:
+
+```sh
+openlf2 --game path/to/CE_LF2_version0_1
+```
+
+The folder's files replace the installer's, matched case-insensitively. Its data files may use
+the original key or Combined Effort's (derived from its `lf2.exe`). Bitmaps in its `lf2.exe`
+replace the installer's when they have the same size, except the two menu sheets v2.0a extended
+(`MENU_CLIP3`, `MENU_CLIP4`). Everything the folder lacks, such as v2.0a's music and menu
+backgrounds, still comes from the installer. The game rules stay those of v2.0a.
+
 ## Translations
 
 A language is a module `scripts/base/i18n/<id>.lua` returning a table of text to translation; `english`,

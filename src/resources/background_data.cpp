@@ -11,6 +11,7 @@ using scanning::ParseFailure;
 using scanning::TokenStream;
 constexpr std::size_t word_capacity = 100;
 constexpr std::size_t max_diagnostics = 64;
+constexpr std::size_t path_slot = 30;
 constexpr std::size_t max_input = 1024 * 1024;
 
 class Parser {
@@ -84,12 +85,22 @@ private:
         read_pair(data_.shadow_size);
     }
 
+    // Layer paths are 30-byte slots side by side, read without a width: a longer path runs on into the
+    // next slots, and the next layer's path then overwrites it from the next slot on (Combined Effort's
+    // one-layer backgrounds rely on the run-on). Running past the last slot is not reconstructed.
     void layer() {
         if (data_.layers.size() == max_layers) {
             throw ParseFailure{ErrorCode::unsupported, "more than thirty background layers"};
         }
+        const auto slots = max_layers - data_.layers.size();
         auto& layer = data_.layers.emplace_back();
-        if (!stream_.word(layer.path, 30)) unterminated();
+        if (!stream_.word(layer.path, slots * path_slot)) unterminated();
+        const auto index = data_.layers.size() - 1;
+        for (std::size_t earlier = 0; earlier < index; ++earlier) {
+            auto& path = data_.layers[earlier].path;
+            const auto offset = (index - earlier) * path_slot;
+            if (path.size() >= offset) path = path.substr(0, offset) + layer.path;
+        }
         next_word();
         while (word_ != "layer_end") {
             if (word_ == "transparency:") read_int(layer.transparency);
