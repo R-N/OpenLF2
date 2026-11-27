@@ -13,6 +13,7 @@
 #include <cmath>
 #include <chrono>
 #include <cstring>
+#include <filesystem>
 #include <memory>
 #include <limits>
 #include <optional>
@@ -628,6 +629,18 @@ int write_settings(lua_State* state) {
     lua_pushboolean(state, 1);
     return 1;
 }
+int game_folder_exists(lua_State* state) {
+    std::size_t size = 0;
+    const char* path = luaL_checklstring(state, 1, &size);
+    bool exists = false;
+    try {
+        const std::u8string utf8(reinterpret_cast<const char8_t*>(path), size);
+        std::error_code error;
+        exists = std::filesystem::is_directory(std::filesystem::path(utf8), error);
+    } catch (...) {}
+    lua_pushboolean(state, exists);
+    return 1;
+}
 // Upvalues: the bridge and the ScriptData kind as a number.
 int read_data(lua_State* state) {
     auto* bridge = resource_bridge(state);
@@ -721,6 +734,8 @@ int open_libraries(lua_State* state) {
     lua_pushvalue(state, -1);
     lua_pushcclosure(state, write_settings, 1);
     lua_setglobal(state, "openlf2_write_settings");
+    lua_pushcfunction(state, game_folder_exists);
+    lua_setglobal(state, "openlf2_game_folder_exists");
     const std::pair<const char*, lua_CFunction> recording_functions[] = {
         {"openlf2_network", network_operation}, {"openlf2_network_time", network_time},
         {"openlf2_random_state", random_state}, {"openlf2_set_random_state", set_random_state},

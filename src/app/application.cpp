@@ -936,7 +936,7 @@ private:
 #endif
 };
 
-Result<void> run(const Configuration& arguments, bool& restart) {
+Result<void> run(Configuration& arguments, bool& restart) {
     auto config = arguments;
     std::vector<std::filesystem::path> packages{config.scripts / "base"};
     packages.insert(packages.end(), config.mods.begin(), config.mods.end());
@@ -1458,7 +1458,8 @@ Result<void> run(const Configuration& arguments, bool& restart) {
                 }
                 continue;
             }
-            if (action == "restart") {
+            if (action == "restart" || action == "restart_game") {
+                if (action == "restart_game") arguments.game.clear();
                 save_window();
                 restart = true;
                 return {};

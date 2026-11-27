@@ -87,10 +87,7 @@ the [contribution guide](CONTRIBUTING.md) for how to propose engine changes.
 
 ### Original-format mods
 
-Mods made for the original game, distributed as an extracted game folder (such as
-Combined Effort, which is based on v1.9c), can be selected in the launch screen's
-**Options → Game folder** or run with `--game DIR`, next to the v2.0a installer.
-Reset selects the original; changes rebuild the game session, and command-line flags take precedence.
+Mods made for the original game, distributed as an extracted game folder (such as Combined Effort), can be selected and remembered with **Game** on the launch screen, or run with `--game DIR`.
 
 ```sh
 openlf2 --game path/to/CE_LF2_version0_1

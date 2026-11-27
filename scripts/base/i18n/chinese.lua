@@ -25,6 +25,9 @@ return {
     ["OK"] = "確定", ["Cancel"] = "取消",
 
     -- Launch menu.
+    ["Game"] = "遊戲", ["Choose game"] = "選擇遊戲", ["Original v2.0a"] = "原版 v2.0a",
+    ["missing"] = "不存在", ["Remove"] = "移除", ["Add folder..."] = "新增資料夾...",
+    ["Folder selection is unavailable on this platform"] = "此平台無法選擇資料夾",
     ["Exit"] = "離開",
     ["Leave the fight?"] = "要離開戰鬥嗎？", ["Leave"] = "離開", ["Continue"] = "繼續", ["Exit OpenLF2?"] = "要離開 OpenLF2 嗎？",
     ["Configuration ignored: %s"] = "已忽略設定：%s",

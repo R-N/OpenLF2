@@ -178,8 +178,30 @@ local function options_entry(state, input)
         state.page = "options"
         state.options_focus = nil
         state.options = options.current()
-        state.folder_edited = false
     end
+end
+
+local game_entry = {x = 230, y = 177, width = 335, height = 24}
+local function game_name(path)
+    return path:match("([^/\\]+)[/\\]*$") or i18n.tr("Original v2.0a")
+end
+local function open_games(state)
+    state.page = "games"
+    state.game_values = options.current()
+    state.game_available = {}
+    for _, path in ipairs(state.game_values.game_folders) do
+        state.game_available[path] = not engine.game_folder_exists or engine.game_folder_exists(path)
+    end
+end
+local function game_menu_entry(state, input)
+    local box = game_entry
+    local pointed = inside(input, box.x, box.y, box.x + box.width, box.y + box.height)
+    add(state, {"fill", box.x, box.y, box.width, box.height, 0xa0, 0xa0, 0xc0})
+    add(state, {"fill", box.x + 1, box.y + 1, box.width - 2, box.height - 2,
+        pointed and 0x32 or 0x10, pointed and 0x4d or 0x20, pointed and 0x9a or 0x50})
+    add(state, {"text", i18n.tr("Game") .. ": " .. i18n.clip(game_name(state.active_game), 24),
+        398, box.y + 2, nil, pointed and 0xffffff or 0x91b5ff, nil, "center", 18})
+    if pointed and input.click then sounds.direct(state, "ok"); open_games(state) end
 end
 
 -- One ordered list drives visibility, layout, drawing, and navigation.
@@ -195,7 +217,6 @@ local option_rows = {
     {key = "upscaling_filter", label = "Upscaling filter", choices = options.available_filters},
     {key = "battlefield_layout", label = "Battlefield layout", choices = function() return options.battlefield_layouts end},
     {key = "fullscreen", label = "Fullscreen", available = function(features) return features.window end},
-    {key = "game_folder", label = "Game folder", folder = true},
     {key = "reload_data", label = "Live reload data files"},
     {key = "show_fps", label = "Show FPS"},
     {key = "smooth_motion", label = "Smooth motion"},
@@ -215,7 +236,7 @@ local function options_layout(features, values)
     local rows = {}
     for _, option in ipairs(available) do
         local y = panel.y + 0x46 + #rows * 0x1a
-        local box = (option.choices or option.folder)
+        local box = option.choices
             and {x = panel.x + 0xf3, y = y, width = 0xc0, height = 18}
             or {x = panel.x + 0x1e, y = y, size = 19}
         rows[#rows + 1] = {option = option, box = box}
@@ -299,8 +320,6 @@ local function options_page(state, input, context)
     local values = state.options
     -- Alt+Enter (handled by the flow) changed the saved option: the page follows.
     if input.fullscreen_set ~= nil then values.fullscreen = input.fullscreen_set end
-    if input.chosen_folder then values.game_folder, state.folder_edited = input.chosen_folder, true end
-    if input.folder_dialog_failed then state.message = note(i18n.tr("Folder selection is unavailable on this platform")) end
     local was_open = state.option_open
     local open_focus
     for index, row in ipairs(layout.rows) do
@@ -308,14 +327,6 @@ local function options_page(state, input, context)
         if option.choices then
             if was_open == option.key then open_focus = index end
             option_dropdown(state, input, values, row, index, was_open)
-        elseif option.folder then
-            local path = state.folder_edited and values.game_folder or state.active_game
-            local name = path:match("([^/\\]+)[/\\]*$") or i18n.tr("Original v2.0a")
-            bold(state, i18n.tr(option.label) .. ": " .. i18n.clip(name, 18), panel.x + 0x1e, row.box.y + 1, constants.font_variants.white)
-            local choose = {x = panel.x + 0x132, y = row.box.y - 3, width = 85, height = 24}
-            local reset = {x = panel.x + 0x18d, y = row.box.y - 3, width = 85, height = 24}
-            if button(state, input, choose, i18n.tr("Choose..."), was_open) then context.action("choose_game_folder") end
-            if button(state, input, reset, i18n.tr("Reset"), was_open) then values.game_folder, state.folder_edited = "", true end
         elseif checkbox(state, input, row.box, i18n.tr(option.label), values[option.key], was_open) then
             values[option.key] = not values[option.key]
         end
@@ -345,6 +356,52 @@ local function options_page(state, input, context)
         for _, row in ipairs(layout.rows) do
             if row.option.key == state.option_open then option_list(state, input, row) end
         end
+    end
+end
+
+local function game_choice(state, path, context)
+    local values = state.game_values
+    local previous = values.game_folder
+    if path ~= "" then options.remember(values, path) end
+    values.game_folder = path
+    local saved, problem = options.save(values)
+    if not saved then
+        state.message = note(i18n.tr("Options not saved: %s", tostring(problem)))
+    elseif path ~= state.active_game or path ~= previous then
+        context.action("restart_game")
+    else
+        state.page = "menu"
+    end
+end
+local function games_page(state, input, context)
+    background(state)
+    local panel = {x = 147, y = 90, width = 500, height = 400}
+    add(state, {"fill", panel.x, panel.y, panel.width, panel.height, 0xa0, 0xa0, 0xc0})
+    add(state, {"fill", panel.x + 2, panel.y + 2, panel.width - 4, panel.height - 4, 0x10, 0x20, 0x50})
+    bold(state, i18n.tr("Choose game"), 177, 105, constants.font_variants.blue)
+    if input.folder_dialog_failed then state.message = note(i18n.tr("Folder selection is unavailable on this platform")) end
+    if input.chosen_folder then game_choice(state, input.chosen_folder, context); return end
+    local function row(index) return {x = 177, y = 135 + index * 30, width = 355, height = 25} end
+    local original = i18n.tr("Original v2.0a") .. (state.active_game == "" and " *" or "")
+    if button(state, input, row(0), original) then game_choice(state, "", context); return end
+    for index, path in ipairs(state.game_values.game_folders) do
+        local label = i18n.clip(game_name(path), 22)
+        if not state.game_available[path] then label = label .. " (" .. i18n.tr("missing") .. ")" end
+        if path == state.active_game then label = label .. " *" end
+        if button(state, input, row(index), label) then game_choice(state, path, context); return end
+        if button(state, input, {x = 540, y = 135 + index * 30, width = 75, height = 25}, i18n.tr("Remove")) then
+            table.remove(state.game_values.game_folders, index)
+            local saved, problem = options.save(state.game_values)
+            if not saved then state.message = note(i18n.tr("Options not saved: %s", tostring(problem))) end
+            return
+        end
+    end
+    local y = 135 + (#state.game_values.game_folders + 1) * 30
+    if button(state, input, {x = 177, y = y, width = 210, height = 25}, i18n.tr("Add folder...")) then
+        context.action("choose_game_folder")
+    end
+    if button(state, input, {x = 435, y = y, width = 180, height = 25}, i18n.tr("Cancel")) or input.nav.cancel then
+        state.page = "menu"
     end
 end
 
@@ -653,9 +710,6 @@ local function navigation_page(state)
             if option.choices then
                 area = target(box.x, box.y, box.x + box.width, box.y + box.height)
                 if state.option_open == option.key then dropdown = row end
-            elseif option.folder then
-                list[#list + 1] = target(layout.panel.x + 0x132, box.y - 3, layout.panel.x + 0x132 + 85, box.y + 21)
-                area = target(layout.panel.x + 0x18d, box.y - 3, layout.panel.x + 0x18d + 85, box.y + 21)
             else
                 area = target(box.x, box.y, box.x + box.size + 12 + font.width(i18n.tr(option.label)), box.y + box.size)
             end
@@ -676,6 +730,17 @@ local function navigation_page(state)
             list[#list + 1] = target(area.x, area.y, area.x + area.width, area.y + area.height)
         end
         return {page = page, targets = list, default = state.options_focus}
+    elseif page == "games" then
+        local list = {target(177, 135, 532, 160)}
+        for index = 1, #state.game_values.game_folders do
+            local y = 135 + index * 30
+            list[#list + 1] = target(177, y, 532, y + 25)
+            list[#list + 1] = target(540, y, 615, y + 25)
+        end
+        local y = 135 + (#state.game_values.game_folders + 1) * 30
+        list[#list + 1] = target(177, y, 387, y + 25)
+        list[#list + 1] = target(435, y, 615, y + 25)
+        return {page = page, targets = list}
     elseif page == "restart_confirm" then
         return {page = page, autofocus = true, default = 2,
             targets = {target(257, 287, 377, 313), target(417, 287, 537, 313)}}
@@ -683,7 +748,7 @@ local function navigation_page(state)
     -- Menu targets: Game Start, Network Game, Controls, Recording, Official Website,
     -- Options, and Exit.
     local top = 0xca
-    return {page = "menu", remember = true, targets = {target(0x114, top + 0xf, 0x208, top + 0x27), target(0x114, top + 0x2d, 0x208, top + 0x46),
+    return {page = "menu", remember = true, targets = {target(game_entry.x, game_entry.y, game_entry.x + game_entry.width, game_entry.y + game_entry.height), target(0x114, top + 0xf, 0x208, top + 0x27), target(0x114, top + 0x2d, 0x208, top + 0x46),
         target(0x114, top + 0x4d, 0x208, top + 0x66), target(0x114, top + 0x6b, 0x208, top + 0x84),
         target(0x114, top + 0x89, 0x208, top + 0xa2),
         target(0x114, options_row.top, 0x208, options_row.bottom), target(0, 0x202, 0x3e, 0x217)}}
@@ -708,11 +773,14 @@ function screen.update(state, flow_input, context)
         recorded_page(state, input, context)
     elseif state.page == "options" then
         options_page(state, input, context)
+    elseif state.page == "games" then
+        games_page(state, input, context)
     elseif state.page == "restart_confirm" then
         restart_confirm(state, input, context)
     else
         menu(state, input, context)
         options_entry(state, input)
+        game_menu_entry(state, input)
     end
     if state.page == "network" then state.page = "menu"; context.action("network") end
     if state.message then text(state, state.message, 10, 530) end

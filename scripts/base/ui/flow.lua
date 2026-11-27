@@ -55,9 +55,15 @@ function flow.create(options)
     local settings = controls.load(options.default_controller)
     -- OpenLF2's own options (base/game/options), e.g. the unlocked characters.
     user_options.start()
+    local active_game = (options.active_game or ""):gsub("%x%x", function(byte) return string.char(tonumber(byte, 16)) end)
+    local remembered = user_options.current()
+    if active_game ~= "" and remembered.game_folders[1] ~= active_game then
+        user_options.remember(remembered, active_game)
+        user_options.save(remembered)
+    end
     local state = {active = "launch", title = title.create(options), options = options,
         launch = require("base/ui/launch").create({menu_seed = options.menu_seed, problem = settings.problem or options.problem,
-            active_game = (options.active_game or ""):gsub("%x%x", function(byte) return string.char(tonumber(byte, 16)) end)}),
+            active_game = active_game}),
         pointer_x = 0, pointer_y = 0, previous_button = false, volume_frames = 0,
         touch_gamepad = touch_gamepad.create(user_options.current().gamepad, user_options.current().digipad), mouse_touch = false,
         -- Optional mouse input can stand in for touch while testing the on-screen gamepad.

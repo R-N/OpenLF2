@@ -85,6 +85,26 @@ local function angle(value, default, low, high)
     if type(value) ~= "number" or value ~= value or value == math.huge or value == -math.huge then return default end
     return math.max(low, math.min(high, value))
 end
+local function copy_folders(folders)
+    local result, seen = {}, {}
+    if type(folders) == "table" then
+        for _, path in ipairs(folders) do
+            if type(path) == "string" and path ~= "" and not seen[path] then
+                result[#result + 1], seen[path] = path, true
+                if #result == 8 then break end
+            end
+        end
+    end
+    return result
+end
+function options.remember(values, path)
+    if type(path) ~= "string" or path == "" then return end
+    local folders = {path}
+    for _, other in ipairs(values.game_folders or {}) do
+        if other ~= path and #folders < 8 then folders[#folders + 1] = other end
+    end
+    values.game_folders = folders
+end
 local function copy(values)
     return {battlefield_layout = values.battlefield_layout == "expand" and "expand" or defaults.battlefield_layout,
         gamepad = copy_gamepad(values.gamepad),unlock_characters = values.unlock_characters,
@@ -92,6 +112,7 @@ local function copy(values)
         fullscreen = values.fullscreen, digipad = values.digipad, show_fps = values.show_fps, smooth_motion = values.smooth_motion == true, rumble = values.rumble,
         show_gamepad = values.show_gamepad, font_antialiasing = values.font_antialiasing,
         game_folder = type(values.game_folder) == "string" and values.game_folder or "",
+        game_folders = copy_folders(values.game_folders),
         reload_data = values.reload_data == true,
         character_shading = values.character_shading == true,
         projected_shadows = values.projected_shadows == true,
@@ -109,6 +130,7 @@ function options.load()
     local values = copy(defaults)
     if type(saved) == "table" then
         if type(saved.game_folder) == "string" then values.game_folder = saved.game_folder end
+        values.game_folders = copy_folders(saved.game_folders)
         if type(saved.reload_data) == "boolean" then values.reload_data = saved.reload_data end
         if type(saved.character_shading) == "boolean" then values.character_shading = saved.character_shading end
         if type(saved.projected_shadows) == "boolean" then values.projected_shadows = saved.projected_shadows end

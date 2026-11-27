@@ -24,6 +24,9 @@ return {
     ["OK"] = "OK", ["Cancel"] = "Abbrechen",
 
     -- Launch menu.
+    ["Game"] = "Spiel", ["Choose game"] = "Spiel wählen", ["Original v2.0a"] = "Original v2.0a",
+    ["missing"] = "fehlt", ["Remove"] = "Entfernen", ["Add folder..."] = "Ordner hinzufügen...",
+    ["Folder selection is unavailable on this platform"] = "Ordnerauswahl ist auf dieser Plattform nicht verfügbar",
     ["Exit"] = "Beenden",
     ["Leave the fight?"] = "Kampf verlassen?", ["Leave"] = "Verlassen", ["Continue"] = "Weiter", ["Exit OpenLF2?"] = "OpenLF2 beenden?",
     ["Configuration ignored: %s"] = "Konfiguration ignoriert: %s",
