@@ -650,6 +650,16 @@ int read_data(lua_State* state) {
     bridge->pending_value.reset();
     return 1;
 }
+int data_changed(lua_State* state) {
+    auto* bridge = resource_bridge(state);
+    std::size_t size = 0;
+    const auto* path = luaL_checklstring(state, 1, &size);
+    bool changed = false;
+    try { changed = bridge->data.changed(std::string_view(path, size)); }
+    catch (...) { return luaL_error(state, "data change check failed"); }
+    lua_pushboolean(state, changed);
+    return 1;
+}
 int random_number(lua_State* state) {
     auto* bridge = resource_bridge(state);
     if (lua_type(state, 1) != LUA_TNUMBER) return luaL_error(state, "random range must be a number");
@@ -696,6 +706,9 @@ int open_libraries(lua_State* state) {
     lua_pushinteger(state, 2);
     lua_pushcclosure(state, read_data, 2);
     lua_setglobal(state, "openlf2_read_stage_data");
+    lua_pushvalue(state, -1);
+    lua_pushcclosure(state, data_changed, 1);
+    lua_setglobal(state, "openlf2_data_changed");
     lua_pushvalue(state, -1);
     lua_pushcclosure(state, random_number, 1);
     lua_setglobal(state, "openlf2_random");

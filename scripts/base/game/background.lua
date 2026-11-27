@@ -25,6 +25,21 @@ function background.load(path)
     end
     return data
 end
+function background.reload()
+    for path, data in pairs(cache) do
+        if engine.data_changed(path) then
+            local ok, replacement = pcall(function()
+                local value = engine.read_background_data(path)
+                for _, layer in ipairs(value.layers) do layer.resource = canonical(layer.path) end
+                return value
+            end)
+            if ok then
+                for key in pairs(data) do data[key] = nil end
+                for key, value in pairs(replacement) do data[key] = value end
+            end
+        end
+    end
+end
 -- Mutable per-view state: the original keeps one animation counter per layer slot.
 function background.create_state(data)
     local counters = {}
@@ -42,7 +57,7 @@ end
 -- Advances the counter on every paint call; hidden outside c1..c2.
 local function visible(layer, state, index)
     if layer.cc <= 0 then return true end
-    local counter = (state.counters[index] + 1) % layer.cc
+    local counter = ((state.counters[index] or 0) + 1) % layer.cc
     state.counters[index] = counter
     return counter >= layer.c1 and counter <= layer.c2
 end

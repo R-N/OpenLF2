@@ -22,6 +22,7 @@ class ScriptDataSource {
 public:
     virtual ~ScriptDataSource() = default;
     virtual Result<ScriptValue> read(ScriptData kind, std::string_view path) const = 0;
+    virtual bool changed(std::string_view) const { return false; }
 };
 // The part of the game random state a recording keeps: the 3000-entry table and its index.
 struct RandomState {

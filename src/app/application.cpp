@@ -131,6 +131,7 @@ struct Configuration {
     std::string network_address;
     std::uint16_t network_port = 12345;
     bool headless = false;
+    bool reload = false;
     bool jit = OPENLF2_DEFAULT_JIT != 0;
     bool help = false;
     bool preview_backgrounds = false;
@@ -426,6 +427,7 @@ Result<Configuration> configuration(std::span<const std::string> arguments,
         }
         if (argument == "--help") config.help = true;
         else if (argument == "--headless") config.headless = true;
+        else if (argument == "--reload") config.reload = true;
         else if (argument == "--jit") config.jit = true;
         else if (argument == "--no-jit") config.jit = false;
         else if (argument == "--preview-backgrounds") config.preview_backgrounds = true;
@@ -559,11 +561,59 @@ private:
 // Parses original data files on request; scripts own caching and interpretation.
 class OriginalDataSource final : public ScriptDataSource {
 public:
-    explicit OriginalDataSource(const ResourceSource& resources) : resources_(resources) {}
+    explicit OriginalDataSource(const ResourceSource& resources, const GameFolder* folder)
+        : resources_(resources), folder_(folder) {}
+    bool changed(std::string_view path) const override {
+        if (!folder_) return false;
+        auto found = watched_.find(path);
+        if (found == watched_.end()) return false;
+        const auto now = std::chrono::steady_clock::now();
+        if (now < found->second.next) return false;
+        found->second.next = now + std::chrono::milliseconds(500);
+        std::error_code error;
+        const auto modified = folder_->modified(path, error);
+        if (error || modified == found->second.modified) return false;
+        found->second.modified = modified;
+        found->second.reloading = true;
+        return true;
+    }
     Result<ScriptValue> read(ScriptData kind, std::string_view path) const override {
+        if (folder_) {
+            std::error_code error;
+            const auto modified = folder_->modified(path, error);
+            if (!error) watched_.try_emplace(std::string(path), Watch{modified, {}, false});
+        }
+        auto result = parse(kind, path);
+        const auto found = watched_.find(path);
+        if (found != watched_.end() && found->second.reloading) {
+            found->second.reloading = false;
+            if (!result) log(LogLevel::error) << "Reload failed for " << path << ": " << result.error().message;
+            else if (kind != ScriptData::object) log(LogLevel::info) << "Reloaded " << path;
+        }
+        return result;
+    }
+private:
+    struct Watch {
+        std::filesystem::file_time_type modified;
+        std::chrono::steady_clock::time_point next;
+        bool reloading;
+    };
+    static bool script_path(std::string_view path) {
+        return !path.empty() &&
+            path.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_./-\\") == std::string_view::npos;
+    }
+    Result<ScriptValue> parse(ScriptData kind, std::string_view path) const {
         if (kind == ScriptData::background) {
             auto parsed = background_data::load(resources_, path);
             if (!parsed) return std::unexpected(parsed.error());
+            const auto found = watched_.find(path);
+            if (found != watched_.end() && found->second.reloading && (!parsed->width || *parsed->width <= 0)) {
+                return fail(ErrorCode::format, "background has no valid width");
+            }
+            if (found != watched_.end() && found->second.reloading &&
+                std::any_of(parsed->layers.begin(), parsed->layers.end(), [](const auto& layer) { return !script_path(layer.path); })) {
+                return fail(ErrorCode::format, "background contains an unsupported layer path");
+            }
             return background_data::to_script_value(*parsed);
         }
         if (kind == ScriptData::stage) {
@@ -573,10 +623,25 @@ public:
         }
         auto parsed = object_data::load(resources_, path);
         if (!parsed) return std::unexpected(parsed.error());
+        const auto found = watched_.find(path);
+        if (found != watched_.end() && found->second.reloading &&
+            std::none_of(parsed->frames.begin(), parsed->frames.end(), [](const auto& frame) { return frame.defined; })) {
+            return fail(ErrorCode::format, "object data contains no frames");
+        }
+        if (found != watched_.end() && found->second.reloading &&
+            std::any_of(parsed->sheets.begin(), parsed->sheets.end(), [](const auto& sheet) { return !script_path(sheet.path); })) {
+            return fail(ErrorCode::format, "object data contains an unsupported sprite path");
+        }
+        if (found != watched_.end() && found->second.reloading) {
+            const auto& frame = parsed->frames.front();
+            if (frame.defined) log(LogLevel::info) << "Reloaded " << path << " (frame 0 wait=" << frame.wait << ")";
+            else log(LogLevel::info) << "Reloaded " << path;
+        }
         return object_data::to_script_value(*parsed);
     }
-private:
     const ResourceSource& resources_;
+    const GameFolder* folder_;
+    mutable std::map<std::string, Watch, std::less<>> watched_;
 };
 class GameRandom final : public ScriptRandom {
 public:
@@ -946,7 +1011,7 @@ Result<void> run(const Configuration& config) {
     const auto menu_seed = config.seed.value_or(static_cast<std::uint32_t>(
         std::chrono::duration_cast<std::chrono::milliseconds>(
             std::chrono::steady_clock::now().time_since_epoch()).count()));
-    OriginalDataSource original_data(resources);
+    OriginalDataSource original_data(resources, config.reload ? game_folder.get() : nullptr);
     GameRandom random(menu_seed);
     // Recordings go to recording/ beside config.json (headless without --config-dir: memory).
     std::unique_ptr<FileDirectory> recording_directory;
@@ -979,6 +1044,7 @@ Result<void> run(const Configuration& config) {
             "\", network_address=\"" + config.network_address + "\"");
     const auto bundle = "local runtime_settings = {menu_seed=" + std::to_string(menu_seed) +
         ", network_profile=\"" + *profile + "\", recording_version=" + std::to_string(constants->second) + network_options +
+        (config.reload ? ", reload=true" : "") +
 #if defined(__SWITCH__) || defined(__vita__) || defined(OPENLF2_PS5)
         ", default_controller=true" +
 #else
@@ -1406,6 +1472,7 @@ int run_application(std::span<const std::string> arguments, const std::filesyste
         }
         if (config->help) {
             std::cout << "openlf2 [--installer PATH] [--game DIR] [--scripts DIR] [--mod DIR] [--headless] [--jit|--no-jit]\n"
+                         "        [--reload]\n"
                          "        [--preview-backgrounds] [--preview-ending] [--input-trace FRAMES] [--seed MS]\n"
                          "        [--config-dir DIR] [--replay FILE] [--renderer NAME] [--mouse-touch] [--default-controller] [FILE.lfr]\n"
                          "--mouse-touch (off by default): a held mouse button stands in for one finger on the\n"
@@ -1427,6 +1494,7 @@ int run_application(std::span<const std::string> arguments, const std::filesyste
                          "        missing, a window offers to download it there (headless runs need --installer or --config-dir).\n"
                          "--game DIR reads an extracted LF2 game folder, such as a mod like Combined Effort, over the installer: its\n"
                          "        files replace the installer's, the rest (music, newer menu art) still comes from v2.0a.\n"
+                         "--reload opts into live object and background data reloads from --game (not deterministic).\n"
                          "Only explicitly selected, trusted local mod packages are supported.\n";
             return 0;
         }

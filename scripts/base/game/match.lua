@@ -721,6 +721,23 @@ end
 
 -- Returns "finished", "leave" (F4 in Championship), "paused" or nil.
 function match.step(state, held)
+    if state.reload_revision == nil then state.reload_revision = object_data.revision end
+    if state.reload_revision ~= object_data.revision then
+        local previous_revision = state.reload_revision
+        state.reload_revision = object_data.revision
+        for _, value in pairs(state.items) do
+            if (value.record.data.reload_revision or 0) > previous_revision and not value.record.frames[value.frame] then
+                local nearest, distance
+                for frame in pairs(value.record.frames) do
+                    local delta = math.abs(frame - value.frame)
+                    if not distance or delta < distance or (delta == distance and frame < nearest) then
+                        nearest, distance = frame, delta
+                    end
+                end
+                if nearest then value.frame = nearest end
+            end
+        end
+    end
     state.frame_number = state.frame_number + 1
     state.held = held
     state.input_phase = (state.input_phase + 1) % 2

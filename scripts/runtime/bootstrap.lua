@@ -7,6 +7,7 @@ local read_resource = openlf2_read_resource
 local read_object_data = openlf2_read_object_data
 local read_background_data = openlf2_read_background_data
 local read_stage_data = openlf2_read_stage_data
+local data_changed = openlf2_data_changed
 local random = openlf2_random
 local crt_random = openlf2_crt_random
 local read_settings = openlf2_read_settings
@@ -43,7 +44,7 @@ local function evaluate(declaration, previous)
         math = copy_library(math), string = copy_library(string), table = copy_library(table),
         require = load_module,
         engine = {read_resource = read_resource, read_object_data = read_object_data,
-            read_background_data = read_background_data, read_stage_data = read_stage_data,
+            read_background_data = read_background_data, read_stage_data = read_stage_data, data_changed = data_changed,
             random = random, crt_random = crt_random, new_array = new_array,
             read_settings = read_settings, write_settings = write_settings,
             random_state = random_state, set_random_state = set_random_state,
@@ -101,6 +102,8 @@ end
 
 local screen = load_module("base/ui/flow")
 local i18n = load_module("base/i18n/i18n")
+local object_data = load_module("base/game/object_data")
+local background_data = load_module("base/game/background")
 local state = screen.create(runtime_settings or {menu_seed = 0})
 -- Private frame protocol: fixed-size numeric opcodes, matching FrameOpcode in
 -- the Lua adapter. Reuse one flat buffer; the host validates each field once.
@@ -225,6 +228,10 @@ local function render(input)
             if resource:find("^pe/menu_back") then scene.backdrop, scene.backdrop_x, scene.backdrop_y = resource, x, y end
             i18n.paint_baked(context, scene, resource, nil, x, y, keyed)
         end
+    end
+    if runtime_settings and runtime_settings.reload then
+        object_data.reload()
+        background_data.reload()
     end
     if screen.update(state, input, context) == false then return false end
     screen.draw(state, context)

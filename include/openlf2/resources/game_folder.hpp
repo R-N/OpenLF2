@@ -20,6 +20,7 @@ public:
     // Fails for paths the folder does not hold; see contains().
     Result<Bytes> read(std::string_view path) const override;
     [[nodiscard]] bool contains(std::string_view normalized_path) const { return files_.contains(normalized_path); }
+    [[nodiscard]] std::filesystem::file_time_type modified(std::string_view normalized_path, std::error_code& error) const;
     [[nodiscard]] std::size_t file_count() const { return files_.size(); }
     // The folder's lf2.exe, empty when it has none.
     [[nodiscard]] const Bytes& executable() const { return executable_; }

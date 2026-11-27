@@ -100,6 +100,12 @@ replace the installer's when they have the same size, except the two menu sheets
 (`MENU_CLIP3`, `MENU_CLIP4`). Everything the folder lacks, such as v2.0a's music and menu
 backgrounds, still comes from the installer. The game rules stay those of v2.0a.
 
+For local mod development, add `--reload` to poll already loaded object and background `.dat`
+files in the game folder every 500 ms. Edits are applied between game frames; invalid files
+leave the previous data in place. This is opt-in because editing data during network games or
+recordings/replays breaks determinism and the startup content digest; do not use it for those.
+Bitmaps, stages, catalog changes and files supplied by the installer are not reloaded.
+
 ## Translations
 
 A language is a module `scripts/base/i18n/<id>.lua` returning a table of text to translation; `english`,

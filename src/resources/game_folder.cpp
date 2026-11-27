@@ -80,6 +80,15 @@ Result<std::unique_ptr<GameFolder>> GameFolder::open(const std::filesystem::path
     return folder;
 }
 
+std::filesystem::file_time_type GameFolder::modified(std::string_view path, std::error_code& error) const {
+    const auto found = files_.find(path);
+    if (found == files_.end()) {
+        error = std::make_error_code(std::errc::no_such_file_or_directory);
+        return {};
+    }
+    return std::filesystem::last_write_time(found->second, error);
+}
+
 Result<Bytes> GameFolder::read(std::string_view path) const {
     auto normalized = virtual_path(path);
     if (!normalized) return std::unexpected(normalized.error());
