@@ -5,6 +5,7 @@ All notable changes to this project are documented in this file.
 ## [Unreleased]
 
 ### Added
+- Choose or reset an original-format game folder and toggle live data reload in the launch options; changes persist and restart the game session
 - `--reload` opts into live object and background data reloads from `--game` for local mod development
 - `--game DIR` runs an extracted original-format mod folder, such as Combined Effort (v1.9c based), over the v2.0a installer: case-insensitive file overrides, Combined Effort's data-file key, and its `lf2.exe` menu art where it fits
 - Bitmaps with OS/2 headers or 16-bit pixels, as some mods ship

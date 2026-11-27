@@ -253,6 +253,10 @@ public:
     // can be shown.
     virtual Result<void> choose_file(const std::optional<std::filesystem::path>& directory,
                                      const FileDialogText& text) = 0;
+    // The selected folder arrives through chosen_file, like choose_file.
+    virtual Result<void> choose_folder() {
+        return fail(ErrorCode::unsupported, "Folder selection is unavailable on this platform");
+    }
     // Applies one frame's music commands and keeps the current track's audio queued; called
     // every frame. A track that cannot be decoded is reported once and stays silent.
     virtual Result<void> music(std::span<const MusicCommand> commands) = 0;

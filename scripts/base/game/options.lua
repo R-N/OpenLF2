@@ -57,6 +57,7 @@ local gamepad_defaults = {
 local defaults = {battlefield_layout = "classic", gamepad = gamepad_defaults, unlock_characters = false, upscaling_filter = "linear", fullscreen = false, digipad = true, show_fps = false,
     smooth_motion = false, rumble = false, show_gamepad = false, language = "default", font_antialiasing = true,
     character_shading = false, projected_shadows = false,
+    game_folder = "", reload_data = false,
     light_azimuth = -50, light_elevation = 70, shadow_blur = 2, shadow_opacity = 0.275}
 local current
 
@@ -90,6 +91,8 @@ local function copy(values)
         upscaling_filter = valid_filter(values.upscaling_filter) and values.upscaling_filter or defaults.upscaling_filter,
         fullscreen = values.fullscreen, digipad = values.digipad, show_fps = values.show_fps, smooth_motion = values.smooth_motion == true, rumble = values.rumble,
         show_gamepad = values.show_gamepad, font_antialiasing = values.font_antialiasing,
+        game_folder = type(values.game_folder) == "string" and values.game_folder or "",
+        reload_data = values.reload_data == true,
         character_shading = values.character_shading == true,
         projected_shadows = values.projected_shadows == true,
         light_azimuth = angle(values.light_azimuth, defaults.light_azimuth, -180, 180),
@@ -105,6 +108,8 @@ function options.load()
     local saved = type(document) == "table" and document.options
     local values = copy(defaults)
     if type(saved) == "table" then
+        if type(saved.game_folder) == "string" then values.game_folder = saved.game_folder end
+        if type(saved.reload_data) == "boolean" then values.reload_data = saved.reload_data end
         if type(saved.character_shading) == "boolean" then values.character_shading = saved.character_shading end
         if type(saved.projected_shadows) == "boolean" then values.projected_shadows = saved.projected_shadows end
         values.light_azimuth = angle(saved.light_azimuth, defaults.light_azimuth, -180, 180)

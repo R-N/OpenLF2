@@ -35,6 +35,7 @@ function screen.create(options)
         {{"lf2.net", "open_original_website", 16}, {"openlf2.github.io/OpenLF2", "open_website"}},
     }
     return {page = "menu", background = (options.menu_seed or 0) % 13 + 1, nav = navigation.create(), keyboard = false,
+        active_game = options.active_game or "",
         display = {}, capture = nil, name_player = 0, previous_keys = {}, credits = credits,
         message = options.problem and note(i18n.tr("Configuration ignored: %s", options.problem))}
 end
@@ -177,6 +178,7 @@ local function options_entry(state, input)
         state.page = "options"
         state.options_focus = nil
         state.options = options.current()
+        state.folder_edited = false
     end
 end
 
@@ -193,6 +195,8 @@ local option_rows = {
     {key = "upscaling_filter", label = "Upscaling filter", choices = options.available_filters},
     {key = "battlefield_layout", label = "Battlefield layout", choices = function() return options.battlefield_layouts end},
     {key = "fullscreen", label = "Fullscreen", available = function(features) return features.window end},
+    {key = "game_folder", label = "Game folder", folder = true},
+    {key = "reload_data", label = "Live reload data files"},
     {key = "show_fps", label = "Show FPS"},
     {key = "smooth_motion", label = "Smooth motion"},
     {key = "rumble", label = "Rumble"},
@@ -211,7 +215,7 @@ local function options_layout(features, values)
     local rows = {}
     for _, option in ipairs(available) do
         local y = panel.y + 0x46 + #rows * 0x1a
-        local box = option.choices
+        local box = (option.choices or option.folder)
             and {x = panel.x + 0xf3, y = y, width = 0xc0, height = 18}
             or {x = panel.x + 0x1e, y = y, size = 19}
         rows[#rows + 1] = {option = option, box = box}
@@ -284,7 +288,7 @@ local function checkbox(state, input, box, label, checked, blocked)
     bold(state, label, label_x, box.y + 1, pointed and constants.font_variants.blue or constants.font_variants.white)
     return pointed and input.click
 end
-local function options_page(state, input)
+local function options_page(state, input, context)
     background(state)
     local layout = options_layout(input.filters, state.options)
     logo(state, layout.logo_y)
@@ -295,6 +299,8 @@ local function options_page(state, input)
     local values = state.options
     -- Alt+Enter (handled by the flow) changed the saved option: the page follows.
     if input.fullscreen_set ~= nil then values.fullscreen = input.fullscreen_set end
+    if input.chosen_folder then values.game_folder, state.folder_edited = input.chosen_folder, true end
+    if input.folder_dialog_failed then state.message = note(i18n.tr("Folder selection is unavailable on this platform")) end
     local was_open = state.option_open
     local open_focus
     for index, row in ipairs(layout.rows) do
@@ -302,15 +308,27 @@ local function options_page(state, input)
         if option.choices then
             if was_open == option.key then open_focus = index end
             option_dropdown(state, input, values, row, index, was_open)
+        elseif option.folder then
+            local path = state.folder_edited and values.game_folder or state.active_game
+            local name = path:match("([^/\\]+)[/\\]*$") or i18n.tr("Original v2.0a")
+            bold(state, i18n.tr(option.label) .. ": " .. i18n.clip(name, 18), panel.x + 0x1e, row.box.y + 1, constants.font_variants.white)
+            local choose = {x = panel.x + 0x132, y = row.box.y - 3, width = 85, height = 24}
+            local reset = {x = panel.x + 0x18d, y = row.box.y - 3, width = 85, height = 24}
+            if button(state, input, choose, i18n.tr("Choose..."), was_open) then context.action("choose_game_folder") end
+            if button(state, input, reset, i18n.tr("Reset"), was_open) then values.game_folder, state.folder_edited = "", true end
         elseif checkbox(state, input, row.box, i18n.tr(option.label), values[option.key], was_open) then
             values[option.key] = not values[option.key]
         end
     end
     if button(state, input, layout.ok, i18n.tr("OK"), was_open) and not was_open then
-        sounds.direct(state, "ok")
-        local saved, problem = options.save(values)
-        state.message = not saved and note(i18n.tr("Options not saved: %s", tostring(problem))) or nil
-        state.page, state.options, state.option_open = "menu", nil, false
+        local current = options.current()
+        if values.game_folder ~= current.game_folder or values.reload_data ~= current.reload_data then
+            state.page, state.option_open = "restart_confirm", false
+        else
+            local saved, problem = options.save(values)
+            state.message = not saved and note(i18n.tr("Options not saved: %s", tostring(problem))) or nil
+            state.page, state.options, state.option_open = "menu", nil, false
+        end
     elseif button(state, input, layout.cancel, i18n.tr("Cancel"), was_open) and not was_open then
         sounds.direct(state, "cancel")
         state.page, state.options, state.option_open = "menu", nil, false
@@ -327,6 +345,21 @@ local function options_page(state, input)
         for _, row in ipairs(layout.rows) do
             if row.option.key == state.option_open then option_list(state, input, row) end
         end
+    end
+end
+
+local function restart_confirm(state, input, context)
+    background(state)
+    local panel = {x = 197, y = 215, width = 400, height = 120}
+    add(state, {"fill", panel.x, panel.y, panel.width, panel.height, 0xa0, 0xa0, 0xc0})
+    add(state, {"fill", panel.x + 2, panel.y + 2, panel.width - 4, panel.height - 4, 0x10, 0x20, 0x50})
+    bold(state, i18n.tr("Restart to apply changes?"), 397, 239, constants.font_variants.blue, "center")
+    if button(state, input, {x = 257, y = 287, width = 120, height = 26}, i18n.tr("Restart")) then
+        local saved, problem = options.save(state.options)
+        if saved then context.action("restart")
+        else state.message = note(i18n.tr("Options not saved: %s", tostring(problem))); state.page = "options" end
+    elseif button(state, input, {x = 417, y = 287, width = 120, height = 26}, i18n.tr("Cancel")) or input.nav.cancel then
+        state.page = "options"
     end
 end
 
@@ -620,6 +653,9 @@ local function navigation_page(state)
             if option.choices then
                 area = target(box.x, box.y, box.x + box.width, box.y + box.height)
                 if state.option_open == option.key then dropdown = row end
+            elseif option.folder then
+                list[#list + 1] = target(layout.panel.x + 0x132, box.y - 3, layout.panel.x + 0x132 + 85, box.y + 21)
+                area = target(layout.panel.x + 0x18d, box.y - 3, layout.panel.x + 0x18d + 85, box.y + 21)
             else
                 area = target(box.x, box.y, box.x + box.size + 12 + font.width(i18n.tr(option.label)), box.y + box.size)
             end
@@ -640,6 +676,9 @@ local function navigation_page(state)
             list[#list + 1] = target(area.x, area.y, area.x + area.width, area.y + area.height)
         end
         return {page = page, targets = list, default = state.options_focus}
+    elseif page == "restart_confirm" then
+        return {page = page, autofocus = true, default = 2,
+            targets = {target(257, 287, 377, 313), target(417, 287, 537, 313)}}
     end
     -- Menu targets: Game Start, Network Game, Controls, Recording, Official Website,
     -- Options, and Exit.
@@ -668,7 +707,9 @@ function screen.update(state, flow_input, context)
     elseif state.page == "recorded" then
         recorded_page(state, input, context)
     elseif state.page == "options" then
-        options_page(state, input)
+        options_page(state, input, context)
+    elseif state.page == "restart_confirm" then
+        restart_confirm(state, input, context)
     else
         menu(state, input, context)
         options_entry(state, input)

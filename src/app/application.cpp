@@ -936,7 +936,8 @@ private:
 #endif
 };
 
-Result<void> run(const Configuration& config) {
+Result<void> run(const Configuration& arguments, bool& restart) {
+    auto config = arguments;
     std::vector<std::filesystem::path> packages{config.scripts / "base"};
     packages.insert(packages.end(), config.mods.begin(), config.mods.end());
     log(LogLevel::info) << "loading scripts";
@@ -969,6 +970,25 @@ Result<void> run(const Configuration& config) {
         settings = make_file_settings(std::move(*directory));
     }
 #endif
+    std::string configuration_problem;
+    if (auto document = load_settings_document(*settings); document) {
+        if (const auto* values = settings_field(*document, "options")) {
+            if (config.game.empty()) {
+                if (const auto* field = settings_field(*values, "game_folder")) {
+                    if (const auto* path = std::get_if<std::string>(&field->value)) {
+                        if (!path->empty()) config.game = std::filesystem::path(std::u8string(path->begin(), path->end()));
+                    } else {
+                        configuration_problem = "invalid or missing game folder";
+                    }
+                }
+            }
+            if (!config.reload) {
+                if (const auto* field = settings_field(*values, "reload_data")) {
+                    if (const auto* enabled = std::get_if<bool>(&field->value)) config.reload = *enabled;
+                }
+            }
+        }
+    }
     // Open the window before installer setup, restoring saved desktop placement if present.
     std::unique_ptr<Platform> platform;
     if (!config.headless) {
@@ -1002,8 +1022,13 @@ Result<void> run(const Configuration& config) {
     if (!config.game.empty()) {
         log(LogLevel::info) << "opening the game folder " << config.game.string();
         auto opened_folder = GameFolder::open(config.game);
-        if (!opened_folder) return std::unexpected(opened_folder.error());
-        game_folder = std::move(*opened_folder);
+        if (!opened_folder) {
+            if (!arguments.game.empty()) return std::unexpected(opened_folder.error());
+            configuration_problem = "invalid or missing game folder";
+            log(LogLevel::warning) << "Configuration ignored: " << configuration_problem;
+        } else {
+            game_folder = std::move(*opened_folder);
+        }
     }
     const auto& resources = game_data.attach(std::make_unique<GameResources>(*archive, game_folder.get(), std::move(*executable), scripts->assets));
     auto bootstrap = read_file(config.scripts / "runtime/bootstrap.lua", 1024 * 1024);
@@ -1042,8 +1067,21 @@ Result<void> run(const Configuration& config) {
     const auto network_options = std::string(config.headless ? ", network_trace=true" : "") + ", network_port=" + std::to_string(config.network_port) +
         (config.network_role.empty() ? std::string{} : ", network_role=\"" + config.network_role +
             "\", network_address=\"" + config.network_address + "\"");
+    auto problem_json = write_json(ScriptValue{configuration_problem});
+    if (!problem_json) return std::unexpected(problem_json.error());
+    std::string active_game_hex;
+    if (game_folder) {
+        constexpr char hex[] = "0123456789abcdef";
+        for (const char8_t character : config.game.u8string()) {
+            const auto byte = static_cast<unsigned char>(character);
+            active_game_hex += hex[byte >> 4];
+            active_game_hex += hex[byte & 15];
+        }
+    }
     const auto bundle = "local runtime_settings = {menu_seed=" + std::to_string(menu_seed) +
         ", network_profile=\"" + *profile + "\", recording_version=" + std::to_string(constants->second) + network_options +
+        (configuration_problem.empty() ? "" : ", problem=" + *problem_json) +
+        ", active_game=\"" + active_game_hex + "\"" +
         (config.reload ? ", reload=true" : "") +
 #if defined(__SWITCH__) || defined(__vita__) || defined(OPENLF2_PS5)
         ", default_controller=true" +
@@ -1168,6 +1206,8 @@ Result<void> run(const Configuration& config) {
     std::vector<int> key_downs;
     // The dialog answers on a poll between two script frames; keep the file until a frame runs.
     std::optional<std::string> chosen_file;
+    bool choosing_game_folder = false;
+    bool folder_dialog_failed = false;
     std::optional<std::filesystem::path> dropped_file;
     bool accept_replay_drop = initial_frame->replay_drop.value_or(false);
     // Taps, typed text and controller buttons that came and went between two script frames.
@@ -1333,6 +1373,23 @@ Result<void> run(const Configuration& config) {
         if (platform->supports_fullscreen()) capabilities += 'w';
         if (platform->supports_text()) capabilities += 't';
         if (!capabilities.empty()) held += " f" + capabilities;
+        if (folder_dialog_failed) {
+            held += " z";
+            if (!draining) folder_dialog_failed = false;
+        }
+        if (chosen_file && choosing_game_folder) {
+            constexpr char hex[] = "0123456789abcdef";
+            held += " q";
+            for (const char character : *chosen_file) {
+                const auto byte = static_cast<unsigned char>(character);
+                held += hex[byte >> 4];
+                held += hex[byte & 15];
+            }
+            if (!draining) {
+                chosen_file.reset();
+                choosing_game_folder = false;
+            }
+        }
         // Then " s" and " d": script frames and pictures per second over the last quarter second, not the nominal
         // 33/3 ms tick, for the "Show FPS" option (OpenLF2 extension; the original has no such display).
         held += " s" + std::to_string(logic_rate.rate()) + " d" + std::to_string(display_rate.rate());
@@ -1382,13 +1439,28 @@ Result<void> run(const Configuration& config) {
             auto applied = platform->set_fullscreen(*frame->fullscreen);
             if (!applied) return std::unexpected(applied.error());
         }
-        if (chosen_file) {
+        if (chosen_file && !choosing_game_folder) {
             recordings.offer(std::filesystem::path(std::u8string(chosen_file->begin(), chosen_file->end())));
             chosen_file.reset();
         }
         for (const auto& action : frame->actions) {
             if (action == "quit") {
                 save_window();
+                return {};
+            }
+            if (action == "choose_game_folder") {
+                choosing_game_folder = true;
+                auto shown = platform->choose_folder();
+                if (!shown) {
+                    choosing_game_folder = false;
+                    folder_dialog_failed = true;
+                    log(LogLevel::warning) << "Game folder: " << shown.error().message;
+                }
+                continue;
+            }
+            if (action == "restart") {
+                save_window();
+                restart = true;
                 return {};
             }
             if (action == "open_recordings") {
@@ -1401,6 +1473,7 @@ Result<void> run(const Configuration& config) {
                 continue;
             }
             if (action == "replay") {
+                choosing_game_folder = false;
                 auto shown = platform->choose_file(recording_directory->path(), frame->file_dialog.value_or(FileDialogText{}));
                 if (!shown) log(LogLevel::warning) << "Replay: " << shown.error().message;
                 continue;
@@ -1498,11 +1571,15 @@ int run_application(std::span<const std::string> arguments, const std::filesyste
                          "Only explicitly selected, trusted local mod packages are supported.\n";
             return 0;
         }
-        auto result = run(*config);
-        if (!result) {
-            log(LogLevel::error) << result.error().message;
-            return 1;
-        }
+        bool restart;
+        do {
+            restart = false;
+            auto result = run(*config, restart);
+            if (!result) {
+                log(LogLevel::error) << result.error().message;
+                return 1;
+            }
+        } while (restart);
         return 0;
     } catch (const std::exception& error) {
         log(LogLevel::error) << "Application failure: " << error.what();

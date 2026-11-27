@@ -88,7 +88,9 @@ the [contribution guide](CONTRIBUTING.md) for how to propose engine changes.
 ### Original-format mods
 
 Mods made for the original game, distributed as an extracted game folder (such as
-Combined Effort, which is based on v1.9c), run with `--game DIR`, next to the v2.0a installer:
+Combined Effort, which is based on v1.9c), can be selected in the launch screen's
+**Options → Game folder** or run with `--game DIR`, next to the v2.0a installer.
+Reset selects the original; changes rebuild the game session, and command-line flags take precedence.
 
 ```sh
 openlf2 --game path/to/CE_LF2_version0_1
@@ -104,6 +106,7 @@ For local mod development, add `--reload` to poll already loaded object and back
 files in the game folder every 500 ms. Edits are applied between game frames; invalid files
 leave the previous data in place. This is opt-in because editing data during network games or
 recordings/replays breaks determinism and the startup content digest; do not use it for those.
+The **Live reload data files** option enables the same behavior.
 Bitmaps, stages, catalog changes and files supplied by the installer are not reloaded.
 
 ## Translations

@@ -276,6 +276,14 @@ public:
         return {};
 #endif
     }
+    Result<void> choose_folder() override {
+#if defined(__EMSCRIPTEN__) || defined(__ANDROID__) || defined(__SWITCH__) || defined(__vita__) || TARGET_OS_IPHONE
+        return fail(ErrorCode::unsupported, "Folder selection is unavailable on this platform");
+#else
+        SDL_ShowOpenFolderDialog(dialog_finished, nullptr, window_.get(), nullptr, false);
+        return {};
+#endif
+    }
     Result<void> open_folder(const std::filesystem::path& directory) override {
 #if defined(__EMSCRIPTEN__) || defined(__ANDROID__) || defined(__SWITCH__) || defined(__vita__) || TARGET_OS_IPHONE
         (void)directory;
